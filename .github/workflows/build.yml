@@ -7,27 +7,47 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack project
+
+      - name: Unpack project (if a zip is present)
         run: |
-          if [ -f MiniLauncher.zip ]; then
-            unzip -q MiniLauncher.zip
-            cp -r MiniLauncher/. .
-            rm -rf MiniLauncher MiniLauncher.zip
+          z=$(find . -name '*.zip' -not -path './.git/*' | head -n1)
+          if [ -n "$z" ]; then
+            echo "Found zip: $z"
+            mkdir _x
+            unzip -q "$z" -d _x
+            s=$(find _x -name settings.gradle | head -n1)
+            if [ -z "$s" ]; then echo "No settings.gradle inside the zip"; exit 1; fi
+            d=$(dirname "$s")
+            cp -r "$d"/. .
+            rm -rf _x "$z"
             git config user.name github-actions
             git config user.email github-actions@github.com
             git add -A
             git commit -m "Unpack project"
             git push
           fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-      - run: gradle assembleRelease --no-daemon
+
+      - name: Build
+        run: |
+          s=$(find . -name settings.gradle | head -n1)
+          if [ -z "$s" ]; then
+            echo "No Gradle project found. Repo contents:"
+            find . -not -path './.git/*' | head -50
+            exit 1
+          fi
+          cd "$(dirname "$s")"
+          gradle assembleRelease --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
           name: MiniLauncher-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: "**/build/outputs/apk/release/*.apk"
